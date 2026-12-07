@@ -44,6 +44,20 @@ struct ContentView: View {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
             model.toast = nil
         }
+        .confirmationDialog(
+            model.chatToDelete.map { "Delete “\($0.title)”?" } ?? "Delete Chat?",
+            isPresented: Binding(
+                get: { model.chatToDelete != nil },
+                set: { if !$0 { model.chatToDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: model.chatToDelete
+        ) { chat in
+            Button("Delete Chat", role: .destructive) { model.deleteChat(chat) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This deletes the chat from your Higgsfield account.")
+        }
         .sheet(item: $model.popup) { page in
             PopupSheet(page: page, done: { model.closePopup() })
                 .onDisappear { model.popupDidDisappear(lastURL: page.webView.url) }

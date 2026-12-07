@@ -10,7 +10,9 @@ struct WebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WebViewFactory.make(configuration: WebViewFactory.configuration())
+        let configuration = WebViewFactory.configuration()
+        context.coordinator.installChatTools(in: configuration.userContentController)
+        let webView = WebViewFactory.make(configuration: configuration)
         context.coordinator.attach(to: webView)
         model.webView = webView
         webView.load(URLRequest(url: model.startURL))

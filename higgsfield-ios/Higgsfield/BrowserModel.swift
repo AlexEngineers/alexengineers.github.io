@@ -1,4 +1,5 @@
 import Observation
+import UIKit
 import WebKit
 
 /// A URL that SwiftUI sheets can present.
@@ -38,6 +39,7 @@ final class BrowserModel {
     var safariPage: IdentifiableURL?
     var sharedFile: IdentifiableURL?
     var toast: String?
+    var chatToDelete: ChatTarget?
 
     @ObservationIgnored weak var webView: WKWebView?
 
@@ -83,6 +85,38 @@ final class BrowserModel {
     func popupDidDisappear(lastURL: URL?) {
         if AppConfig.isAppURL(lastURL) {
             webView?.reload()
+        }
+    }
+
+    /// Deletes a chat through the site's own controls, then reports how it went.
+    func deleteChat(_ chat: ChatTarget) {
+        chatToDelete = nil
+        guard let webView else { return }
+        toast = "Deleting chat…"
+        webView.callAsyncJavaScript(
+            ChatTools.deleteCall,
+            arguments: ["href": chat.href],
+            in: nil,
+            in: ChatTools.world
+        ) { [weak self] result in
+            let status = (try? result.get()) as? String ?? "error"
+            Task { @MainActor in self?.finishDelete(status: status) }
+        }
+    }
+
+    private func finishDelete(status: String) {
+        switch status {
+        case "deleted":
+            toast = "Chat deleted"
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "uncertain":
+            toast = "Delete sent. Pull down to refresh if the chat is still listed."
+        case "no-item":
+            toast = "That chat is no longer on screen. Try again from the chat list."
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        default:
+            toast = "Couldn't delete it here. Use the ⋯ menu next to the chat."
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
     }
 }

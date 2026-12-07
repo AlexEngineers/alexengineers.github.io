@@ -40,6 +40,18 @@ final class WebCoordinator: NSObject {
         ]
     }
 
+    /// Adds long-press-to-delete for chats. Must run before the web view is created.
+    func installChatTools(in controller: WKUserContentController) {
+        let script = WKUserScript(
+            source: ChatTools.script,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: ChatTools.world
+        )
+        controller.addUserScript(script)
+        controller.add(self, contentWorld: ChatTools.world, name: ChatTools.messageName)
+    }
+
     @objc private func handleRefresh(_ sender: UIRefreshControl) {
         model.reload()
     }
@@ -287,6 +299,24 @@ extension WebCoordinator: WKDownloadDelegate {
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         downloadDestinations.removeValue(forKey: ObjectIdentifier(download))
         model.toast = "Download failed: \(error.localizedDescription)"
+    }
+}
+
+// MARK: - Long-press on a chat
+
+extension WebCoordinator: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == ChatTools.messageName,
+              let webView = message.webView, isMain(webView),
+              let body = message.body as? [String: Any],
+              body["type"] as? String == "longPress",
+              let href = body["href"] as? String,
+              AppConfig.isAppURL(URL(string: href))
+        else { return }
+
+        let title = (body["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "this chat"
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        model.chatToDelete = ChatTarget(href: href, title: title)
     }
 }
 

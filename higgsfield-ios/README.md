@@ -30,6 +30,8 @@ renew it. A paid developer account lasts a year and can use TestFlight.
 - Sign-in pop-ups (Google, Apple, Discord and others) open in a sheet so the
   login finishes inside the app.
 - Downloads open the iOS share sheet: Save Image, Save Video, Save to Files, AirDrop.
+- Long-press a recent chat to delete it: a native iOS prompt asks first, then
+  the app runs Higgsfield's own delete for you.
 - Long-press an image to save it to Photos.
 - Uploads can use the camera, the photo library or Files.
 - Links to other websites open in a Safari sheet instead of replacing the app.
@@ -46,6 +48,11 @@ renew it. A paid developer account lasts a year and can use TestFlight.
   build settings.
 
 ## Known limits
+
+- Long-press delete reads Higgsfield's page layout, which can change. If a
+  long-press does nothing, or the app says it couldn't delete, adjust
+  `isChatLink` or `findMenuButton` in `Higgsfield/ChatTools.swift`. Debug builds
+  can be inspected from Safari on a Mac: Develop menu, then your iPhone.
 
 - Google sometimes blocks sign-in inside apps. The app identifies itself as
   Safari to avoid this, but if Google still refuses, sign in with email or Apple.
