@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gripper Sandbox</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 4h20v5H6zM6 11h5v17H6zM21 11h5v17h-5z' fill='%231d5fa8'/%3E%3Cpath d='M12 17h8v9h-8z' fill='%23c4935a'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <main>
+      <div id="view" class="view"></div>
+
+      <section class="panel" aria-label="Gripper controls and readout">
+        <header>
+          <h1>Gripper Sandbox</h1>
+          <p>Longer links open wider but squeeze with less force.</p>
+        </header>
+
+        <div class="control">
+          <label for="link">Link length L</label>
+          <output id="link-value" for="link"></output>
+          <input id="link" type="range" step="1" />
+          <div class="limits" aria-hidden="true">
+            <span id="link-min"></span><span id="link-max"></span>
+          </div>
+        </div>
+
+        <dl class="readout">
+          <div><dt>Max opening</dt><dd id="opening"></dd></div>
+          <div><dt>Contact angle</dt><dd id="angle"></dd></div>
+          <div><dt>Force per finger</dt><dd id="force"></dd></div>
+          <div><dt>Required force per finger</dt><dd id="required"></dd></div>
+        </dl>
+
+        <p id="verdict" class="verdict"></p>
+
+        <div class="actions">
+          <button id="lift" type="button" class="primary">Grab and lift</button>
+          <button id="reset" type="button">Reset</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+
+        <p class="note">
+          Simplified model: ignores link weight and acceleration. The box is 50&nbsp;mm wide and
+          0.7&nbsp;kg, with friction 0.5 at the pads. Table squares are 50&nbsp;mm.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
