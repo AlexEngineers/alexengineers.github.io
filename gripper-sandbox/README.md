@@ -36,11 +36,22 @@ force just equals the 6.87 N each finger needs. Hover to read any length.
 
 ## The picture
 
-The room is a real 360 degree photo, which also lights the scene. Each picture
-averages many renders with different light directions and lens positions, giving
-soft shadows and depth of field. It uses a few renders per frame while things
-move, then sharpens over a moment when they stop. The robot wrist, table, and
-screws are set dressing and are not part of the model.
+The room is a real 360 degree photo, which also lights the scene. A round work
+lamp, not in the original photo, is added above and behind the gripper because
+the room's own light comes evenly from many sides and leaves only faint shadows.
+
+Each picture averages many renders with different light directions and lens
+positions, giving soft shadows and depth of field. Every render uses four light
+directions, each with its own shadow. It uses a few renders per frame while
+things move, then sharpens over a moment when they stop.
+
+Surfaces reflect the other parts and the table as well as the room. For speed,
+reflections see each part as a plain box, or a cylinder for the robot wrist, in
+a single color. Screws, slots, and the print on the box do not show in them, and
+reflections do not contain further reflections.
+
+The robot wrist, table, lamp, and screws are set dressing and are not part of
+the model.
 
 Photo assets in `src/assets` are from [Poly Haven](https://polyhaven.com) (CC0):
 the "workshop" room and the "concrete_floor_worn_001" surface, used for the table.
@@ -54,4 +65,5 @@ All other surface detail is drawn in code.
 - `src/scene.ts`: builds and poses the 3D view
 - `src/geometry.ts`, `src/materials.ts`, `src/textures.ts`: part shapes and surfaces
 - `src/photoRenderer.ts`, `src/roomLight.ts`: averaged rendering and light from the photo
+- `src/shadowFrame.ts`, `src/reflections.ts`: shadow coverage and reflections between parts
 - `src/main.ts`: slider, buttons, and readout

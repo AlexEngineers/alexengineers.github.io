@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import workshopUrl from './assets/workshop.hdr?url';
-import { block, breadboard, groovedPad, linkBar, screwHead, turned } from './geometry';
+import { block, breadboard, groovedPad, linkBar, screwHead, silhouette, turned } from './geometry';
 import type { Pose } from './liftSequence';
 import { type Materials, createMaterials } from './materials';
 import { PhotoRenderer } from './photoRenderer';
 import { BOX, contactAngleRad, openingMm } from './physics';
-import { RoomLight } from './roomLight';
+import { type Finish, Reflections } from './reflections';
+import { type Lamp, RoomLight, addLamp } from './roomLight';
 
 /*
  * One scene unit is 1 mm. X is the opening direction and Y is up.
@@ -21,7 +22,15 @@ const PAD_CENTER_Y = BOX.widthMm / 2; // height at which the pads meet the box
 const DEPTH = 24; // front-to-back size of the palm and fingers
 const LINK_THICKNESS = 4;
 const LINK_Z = DEPTH / 2 + 0.6 + LINK_THICKNESS / 2; // links run in front of and behind the palm
-const EXPOSURE = 1.05;
+const ARM_BOTTOM = 41; // measured up from the palm's link pivots
+const ARM_TOP = 600;
+const EXPOSURE = 0.72;
+/** Behind and to the left, so shadows fall toward the opening view. Too high to be in the picture. */
+const WORK_LAMP: Lamp = {
+  direction: [-0.6, 0.7, -0.387],
+  radiusDeg: 5,
+  strength: 1.6,
+};
 
 function add(
   parent: THREE.Object3D,
@@ -32,26 +41,44 @@ function add(
   z = 0,
 ) {
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
 }
 
+// Draws nothing on screen, only shadows.
+const shadowOnly = new THREE.MeshBasicMaterial({
+  colorWrite: false,
+  depthWrite: false,
+  shadowSide: THREE.DoubleSide,
+});
+
+/** Casts the shadow of many small meshes with a single shape, which is much faster. */
+function castShadowOf(root: THREE.Object3D, parts: THREE.Object3D[]) {
+  const meshes: THREE.Mesh[] = [];
+  for (const part of parts) {
+    part.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.geometry.getAttribute('position')) {
+        meshes.push(child);
+      }
+    });
+  }
+  const caster = new THREE.Mesh(silhouette(root, meshes), shadowOnly);
+  caster.castShadow = true;
+  root.add(caster);
+}
+
+const finishOf = (material: THREE.MeshPhysicalMaterial): Finish => ({
+  color: material.color,
+  metal: material.metalness > 0.5,
+});
+
 /** Hex-socket screw whose head faces the group's +Z. */
 function screw(parent: THREE.Object3D, materials: Materials, radius: number, height: number) {
   const group = new THREE.Group();
   add(group, screwHead(radius, height), materials.blackSteel);
-  const floor = add(
-    group,
-    new THREE.CircleGeometry(radius * 0.6, 6),
-    materials.recess,
-    0,
-    0,
-    height * 0.35,
-  );
-  floor.castShadow = false;
+  add(group, new THREE.CircleGeometry(radius * 0.6, 6), materials.recess, 0, 0, height * 0.35);
   parent.add(group);
   return group;
 }
@@ -61,19 +88,26 @@ class Finger {
   private readonly farEnds: THREE.Group[];
   private readonly bars: THREE.Mesh[] = [];
   private readonly body = new THREE.Group();
+  private readonly barStandIns: number[] = [];
 
   /** side is -1 for the left finger and 1 for the right. */
   constructor(
     private readonly side: -1 | 1,
     parent: THREE.Object3D,
     materials: Materials,
+    private readonly reflections: Reflections,
   ) {
     this.farEnds = PIVOT_OFFSETS.map(() => new THREE.Group());
     this.links = PIVOT_OFFSETS.map((offset, i) => {
       const link = new THREE.Group();
       link.position.x = side * (openingMm(0, 0) / 2 + offset);
       for (const z of [-LINK_Z, LINK_Z]) {
-        this.bars.push(add(link, new THREE.BufferGeometry(), materials.link, 0, 0, z));
+        const bar = add(link, new THREE.BufferGeometry(), materials.link, 0, 0, z);
+        bar.castShadow = true;
+        this.bars.push(bar);
+        this.barStandIns.push(
+          reflections.addBox(link, [0, 0, z], [1, 1, 1], finishOf(materials.link)),
+        );
       }
       link.add(this.farEnds[i]);
       for (const end of [link, this.farEnds[i]]) this.addPin(end, materials);
@@ -95,11 +129,23 @@ class Finger {
     }
     if (side < 0) body.rotation.y = Math.PI;
     parent.add(body);
+    castShadowOf(body, [body]);
+    const metal = finishOf(materials.finger);
+    reflections.addBox(body, [20.5, 0, 0], [33, 12, DEPTH], metal);
+    reflections.addBox(body, [8, -plate / 2, 0], [8, plate, DEPTH], metal);
+    reflections.addBox(body, [2, -PAD_DROP, 0], [4, 30, DEPTH - 2], finishOf(materials.rubber));
   }
 
   setLength(linkMm: number, bar: THREE.BufferGeometry) {
     for (const mesh of this.bars) mesh.geometry = bar;
     for (const end of this.farEnds) end.position.y = -linkMm;
+    this.barStandIns.forEach((standIn, i) => {
+      this.reflections.resize(
+        standIn,
+        [0, -linkMm / 2, this.bars[i].position.z],
+        [9.2, linkMm + 9.2, LINK_THICKNESS],
+      );
+    });
   }
 
   pose(linkMm: number, angleRad: number) {
@@ -123,7 +169,7 @@ class Finger {
   }
 }
 
-function buildPalm(parent: THREE.Object3D, materials: Materials) {
+function buildPalm(parent: THREE.Object3D, materials: Materials, reflections: Reflections) {
   const width = 2 * (openingMm(0, 0) / 2 + PIVOT_OFFSETS[1] + 8);
   add(parent, block(width, 14, DEPTH, 1), materials.palm);
   add(parent, block(62, 34, 44, 2), materials.palm, 0, 24);
@@ -138,12 +184,15 @@ function buildPalm(parent: THREE.Object3D, materials: Materials) {
   add(parent, turned(flange), materials.finger);
   const wrist: [number, number][] = [
     [0, 50], [33, 50], [35.5, 52.5], [35.5, 66], [34.6, 66.6], [34.6, 68], [35.5, 68.6],
-    [36.5, 118], [35.4, 118.8], [35.4, 120.4], [36.5, 121.2], [36.5, 600],
+    [36.5, 118], [35.4, 118.8], [35.4, 120.4], [36.5, 121.2], [36.5, ARM_TOP],
   ];
   add(parent, turned(wrist), materials.paint);
+  castShadowOf(parent, [...parent.children]);
+  reflections.addBox(parent, [0, 0, 0], [width, 14, DEPTH], finishOf(materials.palm));
+  reflections.addBox(parent, [0, 24, 0], [62, 34, 44], finishOf(materials.palm));
 }
 
-function buildBox(materials: Materials): THREE.Group {
+function buildBox(materials: Materials, reflections: Reflections): THREE.Group {
   const size = BOX.widthMm;
   const flap = 1.4;
   const box = new THREE.Group();
@@ -156,7 +205,7 @@ function buildBox(materials: Materials): THREE.Group {
   for (let i = 0; i < uv.count; i++) {
     uv.setXY(i, 1 + uv.getX(i) * (size - 2), 1 + uv.getY(i) * (size - flap - 2));
   }
-  add(box, print, materials.printed, 0, -flap / 2, size / 2 + 0.02).castShadow = false;
+  add(box, print, materials.printed, 0, -flap / 2, size / 2 + 0.02);
 
   // Two top flaps meeting at a seam, held by a strip of tape.
   const half = size / 2 - 0.35;
@@ -168,6 +217,11 @@ function buildBox(materials: Materials): THREE.Group {
   for (const x of [-1, 1]) {
     add(box, block(0.12, 11, tapeWidth, 0.05), materials.tape, (x * (size + 0.1)) / 2, size / 2 - 5.5);
   }
+  castShadowOf(box, [box]);
+  reflections.addBox(box, [0, 0, 0], [size, size, size], {
+    color: new THREE.Color(0xba9163), // the cardboard's average color
+    metal: false,
+  });
   return box;
 }
 
@@ -175,8 +229,8 @@ function buildTable(scene: THREE.Scene, materials: Materials) {
   const pitch = 25;
   const [columns, rows] = [36, 24];
   const [width, depth] = [columns * pitch, rows * pitch];
-  add(scene, breadboard(columns, rows, pitch), materials.table).castShadow = false;
-  add(scene, block(width - 2, 2, depth - 2, 0.5), materials.recess, 0, -10).castShadow = false;
+  add(scene, breadboard(columns, rows, pitch), materials.table);
+  add(scene, block(width - 2, 2, depth - 2, 0.5), materials.recess, 0, -10);
   for (const side of [-1, 1]) {
     add(scene, block(width + 12, 40, 6, 1), materials.table, 0, -20, side * (depth / 2 + 3));
     add(scene, block(6, 40, depth, 1), materials.table, side * (width / 2 + 3), -20, 0);
@@ -190,15 +244,31 @@ function readPhoto(photo: THREE.DataTexture) {
     width: number;
     height: number;
   };
-  const linear = new Float32Array(data.length);
+  const pixels = new Float32Array(data.length);
   const rowLength = width * 4;
   for (let y = 0; y < height; y++) {
     const from = (photo.flipY ? height - 1 - y : y) * rowLength;
     for (let i = 0; i < rowLength; i++) {
-      linear[y * rowLength + i] = THREE.DataUtils.fromHalfFloat(data[from + i]);
+      pixels[y * rowLength + i] = THREE.DataUtils.fromHalfFloat(data[from + i]);
     }
   }
-  return new RoomLight(linear, width, height);
+  return { pixels, width, height };
+}
+
+/** The room as a texture for the background and reflections. */
+function roomTexture(pixels: Float32Array, width: number, height: number) {
+  const texture = new THREE.DataTexture(
+    Uint16Array.from(pixels, (value) => THREE.DataUtils.toHalfFloat(Math.min(value, 65000))),
+    width,
+    height,
+    THREE.RGBAFormat,
+    THREE.HalfFloatType,
+    THREE.EquirectangularReflectionMapping,
+  );
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.colorSpace = THREE.LinearSRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 export class GripperScene {
@@ -208,7 +278,6 @@ export class GripperScene {
   });
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(32, 1, 20, 6000);
-  private readonly light = new THREE.DirectionalLight();
   private readonly controls: OrbitControls;
   private readonly gripper = new THREE.Group();
   private readonly fingers: Finger[];
@@ -222,6 +291,7 @@ export class GripperScene {
   private constructor(
     private readonly container: HTMLElement,
     materials: Materials,
+    private readonly reflections: Reflections,
   ) {
     const { renderer, scene } = this;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -230,14 +300,14 @@ export class GripperScene {
     renderer.toneMappingExposure = EXPOSURE;
 
     buildTable(scene, materials);
-    this.box = buildBox(materials);
+    this.box = buildBox(materials, reflections);
     scene.add(this.box);
 
     // Gripper origin: the palm's link pivots.
-    buildPalm(this.gripper, materials);
+    buildPalm(this.gripper, materials, reflections);
     this.fingers = [
-      new Finger(-1, this.gripper, materials),
-      new Finger(1, this.gripper, materials),
+      new Finger(-1, this.gripper, materials, reflections),
+      new Finger(1, this.gripper, materials, reflections),
     ];
     scene.add(this.gripper);
 
@@ -252,7 +322,8 @@ export class GripperScene {
   }
 
   static async create(container: HTMLElement): Promise<GripperScene> {
-    const view = new GripperScene(container, await createMaterials());
+    const reflections = new Reflections();
+    const view = new GripperScene(container, await createMaterials(reflections), reflections);
     await view.lightRoom();
     container.append(view.renderer.domElement);
     view.resize();
@@ -274,6 +345,9 @@ export class GripperScene {
     this.gripper.position.y = palmY + pose.gripperLiftMm;
     for (const finger of this.fingers) finger.pose(linkMm, pose.angleRad);
     this.box.position.y = BOX.widthMm / 2 + pose.boxLiftMm;
+    this.scene.updateMatrixWorld();
+    const { y } = this.gripper.position;
+    this.reflections.update(y + ARM_BOTTOM, y + ARM_TOP);
     this.changed = true;
   }
 
@@ -285,25 +359,23 @@ export class GripperScene {
   /** Lights the scene with a 360 degree photo of a real workshop. */
   private async lightRoom() {
     const photo = await new HDRLoader().loadAsync(workshopUrl);
-    photo.mapping = THREE.EquirectangularReflectionMapping;
-    this.scene.environment = photo;
-    this.scene.background = photo;
+    const { pixels, width, height } = readPhoto(photo);
+    photo.dispose();
+    addLamp(pixels, width, height, WORK_LAMP);
+    const room = roomTexture(pixels, width, height);
+    this.scene.environment = room;
+    this.scene.background = room;
 
-    const { light, scene } = this;
-    light.castShadow = true;
-    light.target.position.set(0, 60, 0);
-    light.shadow.mapSize.set(2048, 2048);
-    light.shadow.normalBias = 0.35;
-    const reach = 330;
-    Object.assign(light.shadow.camera, {
-      left: -reach, right: reach, top: reach, bottom: -reach, near: 100, far: 1700,
-    });
-    light.shadow.camera.updateProjectionMatrix();
-    scene.add(light, light.target);
     // Light that bounces off the table onto surfaces facing down.
-    scene.add(new THREE.HemisphereLight(0x000000, 0x8d8a86, 0.5));
+    this.scene.add(new THREE.HemisphereLight(0x000000, 0x8d8a86, 0.5));
 
-    this.photo = new PhotoRenderer(this.renderer, scene, this.camera, light, readPhoto(photo));
+    this.photo = new PhotoRenderer(
+      this.renderer,
+      this.scene,
+      this.camera,
+      new RoomLight(pixels, width, height),
+      this.reflections,
+    );
   }
 
   private resize() {

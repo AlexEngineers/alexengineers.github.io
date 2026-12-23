@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Replaces UVs with millimeters, projected along each triangle's main direction. */
 export function withMillimeterUvs(source: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -181,4 +182,18 @@ export function breadboard(columns: number, rows: number, pitch: number) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return geometry;
+}
+
+/** One shape made of all the given meshes, in `root`'s coordinates. Positions only. */
+export function silhouette(root: THREE.Object3D, meshes: THREE.Mesh[]): THREE.BufferGeometry {
+  root.updateWorldMatrix(true, true);
+  const toRoot = root.matrixWorld.clone().invert();
+  return mergeGeometries(
+    meshes.map((mesh) => {
+      const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', source.getAttribute('position').clone());
+      return geometry.applyMatrix4(toRoot.clone().multiply(mesh.matrixWorld));
+    }),
+  );
 }

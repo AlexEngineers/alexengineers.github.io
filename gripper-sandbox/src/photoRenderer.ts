@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import type { Reflections } from './reflections';
 import type { RoomLight } from './roomLight';
+import { shadowFrame } from './shadowFrame';
 
 /** Renders averaged into the finished still picture. */
 const STILL_SAMPLES = 192;
 /** Fewest renders averaged per moving frame, even on slow graphics cards. */
 const MIN_SAMPLES = 3;
+/** Light directions in each render. Every one casts its own shadow. */
+const LIGHTS = 4;
+/** Upright cylinder that holds every moving part, with the arm. */
+const PARTS_RADIUS_MM = 145;
+const PARTS_TOP_MM = 900;
 /** Lens opening radius. Larger blurs the background more. */
 const LENS_RADIUS_MM = 5;
 
@@ -41,6 +48,7 @@ export class PhotoRenderer {
   });
   private readonly blend: THREE.ShaderMaterial;
   private readonly develop: THREE.ShaderMaterial;
+  private readonly lights: THREE.DirectionalLight[];
   private readonly quad = new FullScreenQuad();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
@@ -51,14 +59,24 @@ export class PhotoRenderer {
   private maxSamplesPerFrame = 12;
   private lastFrameMs = 0;
   private wasMoving = false;
+  private renders = 0;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
-    private readonly light: THREE.DirectionalLight,
     private readonly room: RoomLight,
+    private readonly reflections: Reflections,
   ) {
+    this.lights = Array.from({ length: LIGHTS }, () => {
+      const light = new THREE.DirectionalLight();
+      light.castShadow = true;
+      light.shadow.mapSize.set(1024, 1024);
+      light.shadow.normalBias = 0.5;
+      light.shadow.bias = -0.0004;
+      scene.add(light, light.target);
+      return light;
+    });
     this.blend = new THREE.ShaderMaterial({
       uniforms: { picture: { value: this.sample.texture }, weight: { value: 1 } },
       vertexShader: FULL_SCREEN,
@@ -113,6 +131,8 @@ export class PhotoRenderer {
       if (this.wasMoving) this.adaptToSpeed(nowMs - this.lastFrameMs);
       this.samples = 0;
     }
+    // Too few renders are averaged in motion to smooth out widely scattered reflections.
+    this.reflections.uniforms.raySpread.value = moving ? 0.08 : 1;
     this.wasMoving = moving;
     this.lastFrameMs = nowMs;
     if (this.samples >= STILL_SAMPLES) return;
@@ -128,11 +148,22 @@ export class PhotoRenderer {
   }
 
   private renderSample(n: number, focusMm: number) {
-    const { camera, light } = this;
+    const { camera } = this;
 
-    const { direction, color } = this.room.sample(spread(n, 2), spread(n, 3));
-    light.position.set(...direction).multiplyScalar(900).add(light.target.position);
-    light.color.setRGB(...color);
+    this.lights.forEach((light, i) => {
+      const k = (n - 1) * LIGHTS + i + 1;
+      const { direction, color } = this.room.sample(spread(k, 2), spread(k, 3));
+      const { distance, ...frame } = shadowFrame(direction, PARTS_RADIUS_MM, PARTS_TOP_MM);
+      light.position.set(...direction).multiplyScalar(distance);
+      light.color.setRGB(...color).multiplyScalar(1 / LIGHTS);
+      Object.assign(light.shadow.camera, frame).updateProjectionMatrix();
+    });
+    // Unlike the lights, this keeps changing during motion, where it reads as film grain.
+    this.renders++;
+    this.reflections.uniforms.raySeed.value.set(
+      (this.renders * 0.7548776662) % 1,
+      (this.renders * 0.5698402910) % 1,
+    );
 
     // Move across the lens, then shift the picture so the focus distance stays put.
     const radius = LENS_RADIUS_MM * Math.sqrt(spread(n, 5));

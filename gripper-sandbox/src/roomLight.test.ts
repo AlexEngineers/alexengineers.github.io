@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { RoomLight } from './roomLight';
+import { RoomLight, addLamp } from './roomLight';
 
 const W = 64;
 const H = 32;
@@ -46,5 +46,31 @@ describe('light sampled from a room photo', () => {
     const { color } = new RoomLight(image, W, H).sample(0.5, 0.5);
     expect(color[0] / color[2]).toBeCloseTo(4);
     expect(color[1] / color[2]).toBeCloseTo(2);
+  });
+});
+
+describe('work lamp added to the room photo', () => {
+  const lamp = { direction: [0.6, 0.8, 0] as const, radiusDeg: 12, strength: 0.5 };
+
+  test('gives the table the requested share of light, from the lamp direction', () => {
+    const image = room(1);
+    addLamp(image, W, H, lamp);
+    let [fromLamp, total] = [0, 0];
+    for (const { direction, color } of samples(new RoomLight(image, W, H), 4000)) {
+      const onTable = color[1] * direction[1];
+      total += onTable;
+      const cosine = direction[0] * 0.6 + direction[1] * 0.8;
+      if (cosine > Math.cos((14 * Math.PI) / 180)) fromLamp += onTable;
+    }
+    // Lamp adds 0.5 to the room's 1. A little room light shares its direction.
+    expect(fromLamp / total).toBeGreaterThan(0.32);
+    expect(fromLamp / total).toBeLessThan(0.38);
+  });
+
+  test('leaves the rest of the room as it was', () => {
+    const image = room(1);
+    addLamp(image, W, H, lamp);
+    expect(image[0]).toBe(1);
+    expect(image.filter((value) => value !== 1).length).toBeLessThan(image.length * 0.05);
   });
 });

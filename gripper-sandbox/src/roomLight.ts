@@ -84,3 +84,42 @@ export class RoomLight {
     return ((2 * Math.PI) / this.width) * (Math.PI / this.height) * Math.cos(elevation);
   }
 }
+
+export interface Lamp {
+  /** Unit vector pointing from the scene toward the lamp. */
+  direction: readonly [number, number, number];
+  radiusDeg: number;
+  /** Light it adds to the table, compared with everything else in the room. */
+  strength: number;
+}
+
+/** Paints a round lamp into the photo, so it lights, casts shadows, and shows in reflections. */
+export function addLamp(image: Float32Array, width: number, height: number, lamp: Lamp) {
+  const [lx, ly, lz] = lamp.direction;
+  const edge = Math.cos((lamp.radiusDeg * Math.PI) / 180);
+  const covered: number[] = [];
+  let roomOnTable = 0;
+  let lampOnTable = 0; // for a lamp of brightness 1
+
+  for (let y = height / 2; y < height; y++) {
+    const elevation = ((y + 0.5) / height - 0.5) * Math.PI;
+    const [sin, cos] = [Math.sin(elevation), Math.cos(elevation)];
+    // Solid angle of a pixel, times how directly it faces the table.
+    const weight = ((2 * Math.PI) / width) * (Math.PI / height) * cos * sin;
+    for (let x = 0; x < width; x++) {
+      const azimuth = ((x + 0.5) / width - 0.5) * 2 * Math.PI;
+      const i = (y * width + x) * 4;
+      roomOnTable += luminance(image[i], image[i + 1], image[i + 2]) * weight;
+      const cosine = cos * Math.cos(azimuth) * lx + sin * ly + cos * Math.sin(azimuth) * lz;
+      if (cosine < edge) continue;
+      covered.push(i);
+      lampOnTable += weight;
+    }
+  }
+
+  const brightness = (lamp.strength * roomOnTable) / lampOnTable;
+  const warmth = [1.06, 0.99, 0.9];
+  for (const i of covered) {
+    for (let c = 0; c < 3; c++) image[i + c] += brightness * warmth[c];
+  }
+}

@@ -2,45 +2,44 @@ import * as THREE from 'three';
 import plateColorUrl from './assets/plate-color.jpg';
 import plateNormalsUrl from './assets/plate-normals.jpg';
 import plateRoughnessUrl from './assets/plate-roughness.jpg';
+import { REFLECTION_FUNCTIONS, REFLECTION_LOOKUP, type Reflections } from './reflections';
 import * as textures from './textures';
 
 /**
- * Splits lighting so nothing is counted twice: the sampled directional light
- * supplies diffuse light and shadows, and the room photo supplies reflections.
- * Reflections are dimmed where the sampled light is blocked.
+ * Splits lighting so nothing is counted twice: the sampled directional lights
+ * supply diffuse light and shadows, and reflections come from the other parts
+ * or, where nothing is in the way, from the room photo.
  */
-function withRoomLighting<T extends THREE.MeshPhysicalMaterial>(material: T): T {
+function withRoomLighting<T extends THREE.MeshPhysicalMaterial>(
+  material: T,
+  reflections: Reflections,
+): T {
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, reflections.uniforms);
     shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${REFLECTION_FUNCTIONS}\nvoid main() {`)
       .replace(
         '#include <lights_fragment_maps>',
         THREE.ShaderChunk.lights_fragment_maps.replace(
           'irradiance += getIBLIrradiance( geometryNormal );',
           '',
-        ),
+        ) + REFLECTION_LOOKUP,
       )
       .replace(
         'vec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;',
         /* glsl */ `
-        float openness = 1.0;
-        #if NUM_DIR_LIGHTS > 0
-          if ( dot( geometryNormal, directLight.direction ) > 0.0 )
-            openness = mix( 0.12, 1.0, directLight.color.g / max( directionalLights[ 0 ].color.g, 1e-6 ) );
-        #endif
         #ifdef USE_CLEARCOAT
           clearcoatSpecularDirect = vec3( 0.0 );
-          clearcoatSpecularIndirect *= openness;
         #endif
-        vec3 totalSpecular = reflectedLight.indirectSpecular * openness;`,
+        vec3 totalSpecular = reflectedLight.indirectSpecular;`,
       );
   };
   return material;
 }
 
-const make = (options: THREE.MeshPhysicalMaterialParameters) =>
-  withRoomLighting(new THREE.MeshPhysicalMaterial(options));
-
-export async function createMaterials() {
+export async function createMaterials(reflections: Reflections) {
+  const make = (options: THREE.MeshPhysicalMaterialParameters) =>
+    withRoomLighting(new THREE.MeshPhysicalMaterial(options), reflections);
   const [plateColor, plateNormals, plateRoughness] = await Promise.all([
     textures.scanned(plateColorUrl, 420, true),
     textures.scanned(plateNormalsUrl, 420),
