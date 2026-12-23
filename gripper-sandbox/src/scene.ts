@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import workshopUrl from './assets/workshop.exr?url';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import workshopUrl from './assets/workshop.hdr?url';
 import { block, breadboard, groovedPad, linkBar, screwHead, turned } from './geometry';
 import type { Pose } from './liftSequence';
 import { type Materials, createMaterials } from './materials';
@@ -21,7 +21,6 @@ const PAD_CENTER_Y = BOX.widthMm / 2; // height at which the pads meet the box
 const DEPTH = 24; // front-to-back size of the palm and fingers
 const LINK_THICKNESS = 4;
 const LINK_Z = DEPTH / 2 + 0.6 + LINK_THICKNESS / 2; // links run in front of and behind the palm
-const ROOM_TURN = 0; // fraction of a full turn applied to the room photo
 const EXPOSURE = 1.05;
 
 function add(
@@ -184,15 +183,22 @@ function buildTable(scene: THREE.Scene, materials: Materials) {
   }
 }
 
-/** Turns the photo around the vertical axis by moving its columns. */
-function turnRoom(pixels: Uint16Array, width: number, height: number, turn: number) {
-  const shift = Math.round(turn * width) * 4;
+/** Brightness values of a photo with its bottom row first, as RoomLight expects. */
+function readPhoto(photo: THREE.DataTexture) {
+  const { data, width, height } = photo.image as unknown as {
+    data: Uint16Array;
+    width: number;
+    height: number;
+  };
+  const linear = new Float32Array(data.length);
+  const rowLength = width * 4;
   for (let y = 0; y < height; y++) {
-    const row = pixels.subarray(y * width * 4, (y + 1) * width * 4);
-    const copy = row.slice();
-    row.set(copy.subarray(shift));
-    row.set(copy.subarray(0, shift), row.length - shift);
+    const from = (photo.flipY ? height - 1 - y : y) * rowLength;
+    for (let i = 0; i < rowLength; i++) {
+      linear[y * rowLength + i] = THREE.DataUtils.fromHalfFloat(data[from + i]);
+    }
   }
+  return new RoomLight(linear, width, height);
 }
 
 export class GripperScene {
@@ -213,14 +219,16 @@ export class GripperScene {
   private changed = true;
   private framed = false;
 
-  private constructor(private readonly container: HTMLElement) {
+  private constructor(
+    private readonly container: HTMLElement,
+    materials: Materials,
+  ) {
     const { renderer, scene } = this;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = EXPOSURE;
 
-    const materials = createMaterials();
     buildTable(scene, materials);
     this.box = buildBox(materials);
     scene.add(this.box);
@@ -244,7 +252,7 @@ export class GripperScene {
   }
 
   static async create(container: HTMLElement): Promise<GripperScene> {
-    const view = new GripperScene(container);
+    const view = new GripperScene(container, await createMaterials());
     await view.lightRoom();
     container.append(view.renderer.domElement);
     view.resize();
@@ -276,15 +284,8 @@ export class GripperScene {
 
   /** Lights the scene with a 360 degree photo of a real workshop. */
   private async lightRoom() {
-    const photo = await new EXRLoader().loadAsync(workshopUrl);
-    const { data, width, height } = photo.image as unknown as {
-      data: Uint16Array;
-      width: number;
-      height: number;
-    };
-    turnRoom(data, width, height, ROOM_TURN);
+    const photo = await new HDRLoader().loadAsync(workshopUrl);
     photo.mapping = THREE.EquirectangularReflectionMapping;
-    photo.needsUpdate = true;
     this.scene.environment = photo;
     this.scene.background = photo;
 
@@ -302,14 +303,7 @@ export class GripperScene {
     // Light that bounces off the table onto surfaces facing down.
     scene.add(new THREE.HemisphereLight(0x000000, 0x8d8a86, 0.5));
 
-    const linear = Float32Array.from(data, THREE.DataUtils.fromHalfFloat);
-    this.photo = new PhotoRenderer(
-      this.renderer,
-      scene,
-      this.camera,
-      light,
-      new RoomLight(linear, width, height),
-    );
+    this.photo = new PhotoRenderer(this.renderer, scene, this.camera, light, readPhoto(photo));
   }
 
   private resize() {

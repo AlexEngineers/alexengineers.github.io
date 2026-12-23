@@ -89,6 +89,11 @@ function canvasOf(size: number) {
   return { canvas, context };
 }
 
+/** Photo scan of a real surface. */
+export async function scanned(url: string, tileMm: number, color = false) {
+  return finish(await new THREE.TextureLoader().loadAsync(url), tileMm, color);
+}
+
 /** Fine bead-blasted grain. */
 export function blastedNormals(tileMm: number, strength: number) {
   return normalMap(noise(512, 128, 128, 2, 11), 512, strength, tileMm);

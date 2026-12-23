@@ -42,9 +42,9 @@ soft shadows and depth of field. It uses a few renders per frame while things
 move, then sharpens over a moment when they stop. The robot wrist, table, and
 screws are set dressing and are not part of the model.
 
-`src/assets/workshop.exr` is the Poly Haven workshop photo (CC0), resized by
-[@pmndrs/assets](https://github.com/pmndrs/assets) (CC0). All other surface
-detail is drawn in code.
+Photo assets in `src/assets` are from [Poly Haven](https://polyhaven.com) (CC0):
+the "workshop" room and the "concrete_floor_worn_001" surface, used for the table.
+All other surface detail is drawn in code.
 
 ## Files
 

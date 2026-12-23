@@ -88,7 +88,8 @@ export class PhotoRenderer {
         void main() {
           vec2 off = vUv - 0.5;
           float vignette = 1.0 - 0.42 * dot( off, off );
-          gl_FragColor = vec4( texture2D( picture, vUv ).rgb * vignette, 1.0 );
+          vec3 whiteBalance = vec3( 1.05, 0.965, 1.0 ); // the workshop light is slightly green
+          gl_FragColor = vec4( texture2D( picture, vUv ).rgb * whiteBalance * vignette, 1.0 );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           gl_FragColor.rgb += ( grain( gl_FragCoord.xy ) - 0.5 ) * 0.022;

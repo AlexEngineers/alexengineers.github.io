@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import plateColorUrl from './assets/plate-color.jpg';
+import plateNormalsUrl from './assets/plate-normals.jpg';
+import plateRoughnessUrl from './assets/plate-roughness.jpg';
 import * as textures from './textures';
 
 /**
@@ -37,7 +40,12 @@ function withRoomLighting<T extends THREE.MeshPhysicalMaterial>(material: T): T 
 const make = (options: THREE.MeshPhysicalMaterialParameters) =>
   withRoomLighting(new THREE.MeshPhysicalMaterial(options));
 
-export function createMaterials() {
+export async function createMaterials() {
+  const [plateColor, plateNormals, plateRoughness] = await Promise.all([
+    textures.scanned(plateColorUrl, 420, true),
+    textures.scanned(plateNormalsUrl, 420),
+    textures.scanned(plateRoughnessUrl, 420),
+  ]);
   const blasted = textures.blastedNormals(24, 1.1);
   const brushed = textures.brushedNormals(30, 0.9);
   const handled = textures.wornRoughness(70, 3, 260);
@@ -107,16 +115,14 @@ export function createMaterials() {
       normalMap: cardboardNormals,
       normalScale: new THREE.Vector2(0.14, 0.14),
     }),
-    /** Gray fixture plate with a grid of threaded holes. */
+    /** Worn gray fixture plate, from a photo scan of a real surface. */
     table: make({
-      color: 0x7b7a77,
-      roughness: 0.68,
-      specularIntensity: 0.7,
-      roughnessMap: textures.wornRoughness(310, 9, 420),
-      normalMap: blasted,
-      normalScale: new THREE.Vector2(0.3, 0.3),
+      map: plateColor,
+      roughnessMap: plateRoughness,
+      normalMap: plateNormals,
+      normalScale: new THREE.Vector2(0.6, 0.6),
     }),
   };
 }
 
-export type Materials = ReturnType<typeof createMaterials>;
+export type Materials = Awaited<ReturnType<typeof createMaterials>>;
