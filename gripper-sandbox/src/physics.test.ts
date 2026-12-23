@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { contactAngleRad, evaluateGrip, openingMm } from './physics';
+import { contactAngleRad, evaluateGrip, openingMm, slipPointMm } from './physics';
 
 const DEG = Math.PI / 180;
 
@@ -59,6 +59,14 @@ describe('grip on the 50 mm, 0.7 kg box', () => {
   test('reports the contact angle in degrees', () => {
     expect(evaluateGrip(30).contactAngleDeg).toBeCloseTo(30);
     expect(evaluateGrip(50).contactAngleDeg).toBeCloseTo(17.46, 2);
+  });
+});
+
+describe('slip point', () => {
+  test('is the 74.3 mm link length where force just equals what the box needs', () => {
+    expect(slipPointMm()).toBeCloseTo(74.34, 2);
+    const grip = evaluateGrip(slipPointMm());
+    expect(grip.forcePerFingerN).toBeCloseTo(grip.requiredForceN, 9);
   });
 });
 

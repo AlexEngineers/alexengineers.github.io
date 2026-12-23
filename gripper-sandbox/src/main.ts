@@ -1,6 +1,7 @@
 import './style.css';
 import { liftPose } from './liftSequence';
 import { LINK_MM, evaluateGrip } from './physics';
+import { TradeoffPlot } from './plot';
 import { GripperScene } from './scene';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -28,21 +29,23 @@ function showReadout() {
   byId('required').textContent = `${grip.requiredForceN.toFixed(2)} N`;
   verdict.textContent = grip.held ? 'HELD' : 'SLIPS';
   verdict.dataset.held = String(grip.held);
+  plot.setLink(linkMm);
 }
 
-function createScene(): GripperScene | null {
-  const view = byId('view');
-  try {
-    return new GripperScene(view);
-  } catch (error) {
+const plot = new TradeoffPlot(byId('plots'));
+let scene: GripperScene | null = null;
+
+GripperScene.create(byId('view')).then(
+  (created) => {
+    scene = created;
+    reset();
+  },
+  (error) => {
     console.error(error);
-    view.innerHTML =
-      '<p class="view-error">The 3D view needs WebGL, which this browser has turned off or does not support. The readout still works.</p>';
-    return null;
-  }
-}
-
-const scene = createScene();
+    byId('view').innerHTML =
+      '<p class="view-error">The 3D view could not start. It needs WebGL 2, which this browser may have turned off. The readout and charts still work.</p>';
+  },
+);
 
 function reset() {
   lifting = false;
@@ -82,7 +85,7 @@ function frame(nowMs: number) {
         : 'The pads slid off. The box stayed on the table.';
     }
   }
-  scene?.render();
+  scene?.render(nowMs);
   requestAnimationFrame(frame);
 }
 

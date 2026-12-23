@@ -11,7 +11,10 @@
   </head>
   <body>
     <main>
-      <div id="view" class="view"></div>
+      <div class="stage">
+        <div id="view" class="view"></div>
+        <div id="plots" class="plots"></div>
+      </div>
 
       <section class="panel" aria-label="Gripper controls and readout">
         <header>
@@ -45,7 +48,8 @@
 
         <p class="note">
           Simplified model: ignores link weight and acceleration. The box is 50&nbsp;mm wide and
-          0.7&nbsp;kg, with friction 0.5 at the pads. Table squares are 50&nbsp;mm.
+          0.7&nbsp;kg, with friction 0.5 at the pads. Table holes are 25&nbsp;mm
+          apart.
         </p>
       </section>
     </main>

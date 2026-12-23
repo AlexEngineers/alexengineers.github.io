@@ -28,9 +28,30 @@ Link weight and acceleration are ignored.
 - When the box slips, the fingers stay 50 mm apart and slide up off it.
 - Animation timing is for show and does not affect the result.
 
+## The plot
+
+Two charts share the link length axis: max opening rises while force per finger
+falls. The dashed vertical line marks the slip point, 74.3 mm, where the grip
+force just equals the 6.87 N each finger needs. Hover to read any length.
+
+## The picture
+
+The room is a real 360 degree photo, which also lights the scene. Each picture
+averages many renders with different light directions and lens positions, giving
+soft shadows and depth of field. It uses a few renders per frame while things
+move, then sharpens over a moment when they stop. The robot wrist, table, and
+screws are set dressing and are not part of the model.
+
+`src/assets/workshop.exr` is the Poly Haven workshop photo (CC0), resized by
+[@pmndrs/assets](https://github.com/pmndrs/assets) (CC0). All other surface
+detail is drawn in code.
+
 ## Files
 
 - `src/physics.ts`: the math
 - `src/liftSequence.ts`: where the parts are at each moment of a lift
-- `src/scene.ts`: the 3D view
+- `src/plot.ts`: the opening and force charts
+- `src/scene.ts`: builds and poses the 3D view
+- `src/geometry.ts`, `src/materials.ts`, `src/textures.ts`: part shapes and surfaces
+- `src/photoRenderer.ts`, `src/roomLight.ts`: averaged rendering and light from the photo
 - `src/main.ts`: slider, buttons, and readout

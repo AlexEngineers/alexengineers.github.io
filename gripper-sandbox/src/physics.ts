@@ -34,17 +34,26 @@ export function contactAngleRad(linkMm: number): number {
   return Math.asin((BOX.widthMm - BASE_GAP_MM) / (2 * linkMm));
 }
 
+const requiredForcePerFingerN = (BOX.massKg * GRAVITY) / (FINGERS * FRICTION);
+
 export function evaluateGrip(linkMm: number): Grip {
   const angleRad = contactAngleRad(linkMm);
   const linkM = linkMm / 1000;
   const forcePerFingerN = TORQUE_PER_FINGER_NM / (linkM * Math.cos(angleRad));
-  const requiredForceN = (BOX.massKg * GRAVITY) / (FINGERS * FRICTION);
 
   return {
     maxOpeningMm: openingMm(linkMm, MAX_ANGLE_RAD),
     contactAngleDeg: (angleRad * 180) / Math.PI,
     forcePerFingerN,
-    requiredForceN,
-    held: forcePerFingerN >= requiredForceN,
+    requiredForceN: requiredForcePerFingerN,
+    held: forcePerFingerN >= requiredForcePerFingerN,
   };
+}
+
+/** Link length at which the grip force just equals what the box needs. Longer links slip. */
+export function slipPointMm(): number {
+  // At contact, L * cos(theta) is the lever arm and L * sin(theta) is half the
+  // extra opening, so the two are the legs of a right triangle with hypotenuse L.
+  const leverMm = (TORQUE_PER_FINGER_NM / requiredForcePerFingerN) * 1000;
+  return Math.hypot(leverMm, (BOX.widthMm - BASE_GAP_MM) / 2);
 }
